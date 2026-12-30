@@ -104,11 +104,58 @@ export async function createTeam(_input: unknown) {
 }
 
 export async function getLeaderboard() {
-  return [];
+  const activities = await Activity.find()
+    .populate<{ team: { _id: mongoose.Types.ObjectId; name: string } }>('team', 'name')
+    .lean();
+
+  const totals = new Map<string, { teamName: string; totalPoints: number }>();
+
+  for (const activity of activities) {
+    if (!activity.team) continue;
+    const teamId = activity.team._id.toString();
+    const current = totals.get(teamId) ?? { teamName: activity.team.name, totalPoints: 0 };
+    current.totalPoints += activity.points;
+    totals.set(teamId, current);
+  }
+
+  return [...totals.values()]
+    .sort((left, right) => right.totalPoints - left.totalPoints || left.teamName.localeCompare(right.teamName))
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
 }
 
-export async function suggestWorkouts(_userEmail: string) {
-  return Workout.find().limit(1).lean();
+export async function suggestWorkouts(userEmail: string) {
+  const user = await User.findOne({ email: userEmail }).lean();
+  if (!user) {
+    throw Object.assign(new Error('User not found'), { status: 404 });
+  }
+
+  const activities = await Activity.find({ user: user._id }).lean();
+  const typeCounts = new Map<string, number>();
+  for (const activity of activities) {
+    const normalizedType = activity.type.toLowerCase();
+    typeCounts.set(normalizedType, (typeCounts.get(normalizedType) ?? 0) + 1);
+  }
+
+  const mostFrequentType = [...typeCounts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))[0]?.[0];
+  const preferredFocus = (() => {
+    if (mostFrequentType === 'run' || mostFrequentType === 'cycle' || mostFrequentType === 'cardio') return 'endurance';
+    if (mostFrequentType === 'strength' || mostFrequentType === 'weightlifting') return 'strength';
+    if (mostFrequentType === 'walk') return 'mobility';
+    if (typeof user.fitnessGoal === 'string' && user.fitnessGoal.trim()) return user.fitnessGoal.toLowerCase();
+    return '';
+  })();
+
+  const workouts = await Workout.find().lean();
+  const matching = workouts.filter((workout) => workout.focus.toLowerCase() === preferredFocus);
+  const ordered = [...matching, ...workouts.filter((workout) => workout.focus.toLowerCase() !== preferredFocus)];
+
+  return ordered.map((workout) => {
+    const reason = mostFrequentType
+      ? `Matched to ${mostFrequentType} activity and ${workout.focus} focus`
+      : `Matched to ${workout.focus} fitness goal`;
+    return { ...workout, reason };
+  });
 }
 
 export { User };
