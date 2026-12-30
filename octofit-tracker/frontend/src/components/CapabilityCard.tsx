@@ -1,11 +1,10 @@
-import { ReactNode, useEffect, useState } from 'react';
-import { getJson } from '../api/client.js';
+import { ReactNode } from 'react';
 
 type Props<T> = {
   title: string;
   description: string;
-  endpoint: string;
-  dataKey: string;
+  items: T[] | null;
+  error: string;
   emptyText: string;
   renderItem: (item: T) => ReactNode;
 };
@@ -13,32 +12,11 @@ type Props<T> = {
 export function CapabilityCard<T>({
   title,
   description,
-  endpoint,
-  dataKey,
+  items,
+  error,
   emptyText,
   renderItem,
 }: Props<T>) {
-  const [items, setItems] = useState<T[] | null>(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    setItems(null);
-    setError('');
-
-    getJson<Record<string, T[]>>(endpoint)
-      .then((data) => {
-        if (active) setItems(data[dataKey] ?? []);
-      })
-      .catch(() => {
-        if (active) setError(`Unable to load ${title.toLowerCase()}.`);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [endpoint, dataKey, title]);
-
   return (
     <section className="card h-100">
       <div className="card-body">
